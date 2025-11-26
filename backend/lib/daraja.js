@@ -3,48 +3,29 @@
 // Uses Safaricom Daraja sandbox endpoints
 
 const axios = require('axios');
-const dotenv = require('dotenv');
-dotenv.config();
+const qs = require('qs');
 
-// Read from env
-const consumerKey = process.env.CONSUMER_KEY;
-const consumerSecret = process.env.CONSUMER_SECRET;
-const shortcode = process.env.SHORTCODE;
-const passkey = process.env.PASSKEY;
-const callbackUrl = process.env.CALLBACK_URL;
+const isSandbox = true;
+const base = isSandbox ? 'https://sandbox.safaricom.co.ke' : 'https://api.safaricom.co.ke';
 
-if (!callbackUrl) {
-  console.error("FATAL ERROR: CALLBACK_URL is not defined in your .env file.");
-  process.exit(1); // Exit the process with an error code
+async function getToken() {
+  const url = `${base}/oauth/v1/generate?grant_type=client_credentials`;
+  const auth = Buffer.from(`${process.env.CONSUMER_KEY}:${process.env.CONSUMER_SECRET}`).toString('base64');
+  try {
+    const r = await axios.get(url, { headers: { Authorization: `Basic ${auth}` } });
+    console.log('OAuth token response', r.data);
+    return r.data.access_token;
+  } catch (err) {
+    console.error('getToken error', err?.response?.data || err.message);
+    throw err;
+  }
 }
 
-let cachedToken = {
-  token: null,
-  expires: 0,
-};
-
-/**
- * Get Daraja OAuth access token
- */
-const getAccessToken = async () => {
-  // If we have a valid, non-expired token, use it
-  if (cachedToken.token && cachedToken.expires > Date.now()) {
-    return cachedToken.token;
-  }
-
-  const auth = Buffer.from(`${consumerKey}:${consumerSecret}`).toString('base64');
-  const url = 'https://sandbox.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials';
-  try {
-    const res = await axios.get(url, { headers: { Authorization: `Basic ${auth}` } });
-    const { access_token, expires_in } = res.data;
-    // Cache the new token and its expiry time (with a 10-second buffer)
-    cachedToken = { token: access_token, expires: Date.now() + (expires_in - 10) * 1000 };
-    return access_token;
-  } catch (err) {
-    console.error('Error getting access token:', err.response ? err.response.data : err.message);
-    throw new Error('Could not get Daraja access token. Please check your consumer key and secret.');
-  }
-};
+function getTimestamp() {
+  const pad = (n) => String(n).padStart(2, '0');
+  const d = new Date();
+  return `${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+}
 
 /**
  * STK Push (CustomerPayBillOnline)
@@ -53,43 +34,40 @@ const getAccessToken = async () => {
  * accountRef: order id or description
  */
 const stkPush = async ({ phone, amount, accountRef }) => {
-  const token = await getAccessToken();
-  // Generate timestamp in YYYYMMDDHHMMSS format
-  const date = new Date();
-  const timestamp =
-    date.getFullYear() +
-    ('0' + (date.getMonth() + 1)).slice(-2) +
-    ('0' + date.getDate()).slice(-2) +
-    ('0' + date.getHours()).slice(-2) +
-    ('0' + date.getMinutes()).slice(-2) +
-    ('0' + date.getSeconds()).slice(-2);
-  const password = Buffer.from(`${shortcode}${passkey}${timestamp}`).toString('base64');
+  const token = await getToken();
+  const timestamp = getTimestamp();
+  const password = Buffer.from(`${process.env.SHORTCODE}${process.env.PASSKEY}${timestamp}`).toString('base64');
 
   const body = {
-    BusinessShortCode: shortcode,
+    BusinessShortCode: process.env.SHORTCODE,
     Password: password,
     Timestamp: timestamp,
     TransactionType: 'CustomerPayBillOnline',
-    Amount: String(amount),
+    Amount: Number(amount),
     PartyA: phone,         // msisdn paying
-    PartyB: shortcode,     // till/shortcode receiving
+    PartyB: process.env.PARTY_B || process.env.SHORTCODE,     // till/shortcode receiving
     PhoneNumber: phone,
-    CallBackURL: callbackUrl,
+    CallBackURL: process.env.CALLBACK_URL,
     AccountReference: accountRef || 'Budget Tracker',
     TransactionDesc: 'Payment for Personal Budget Tracker',
   };
 
+  console.log('STK push payload', body);
   try {
-    const res = await axios.post(
-      'https://sandbox.safaricom.co.ke/mpesa/stkpush/v1/processrequest',
-      body,
-      { headers: { Authorization: `Bearer ${token}` } }
-    );
-    return res.data; // includes MerchantRequestID and CheckoutRequestID
+    const url = `${base}/mpesa/stkpush/v1/processrequest`;
+    const r = await axios.post(url, body, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      timeout: 15000
+    });
+    console.log('STK push response status', r.status, r.data);
+    return r.data; // includes MerchantRequestID and CheckoutRequestID
   } catch (err) {
-    // Re-throw the error to be caught by the route handler
-    throw new Error(err.response ? JSON.stringify(err.response.data) : err.message);
+    console.error('stkPush request error', err?.response?.status, err?.response?.data || err.message);
+    throw err;
   }
 };
 
-module.exports = { getAccessToken, stkPush };
+module.exports = { stkPush };

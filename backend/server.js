@@ -13,33 +13,37 @@ dotenv.config();
 connectDB();
 
 const app = express();
-
-// Middleware
-app.use(cors());
-app.use(express.json());
-
-// Create a temporary store for M-Pesa requests
-const tempStore = new Map();
-app.set('tempStore', tempStore);
-
-// API Routes
-app.use('/api/auth', require('./routes/authRoutes'));
-app.use('/api/transactions', require('./routes/transactionRoutes'));
-app.use('/api/mpesa', require('./routes/mpesaRoutes'));
-app.use('/api/payment', require('./routes/payment'));
-
-// Create HTTP server
 const server = http.createServer(app);
 
-// Initialize Socket.IO
+// Initialize Socket.IO BEFORE routes
 const io = initSocket(server);
 
-// Make io accessible to routes
+// ====== GLOBAL MIDDLEWARE ======
+app.use(cors());
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// Attach io to all requests
 app.use((req, res, next) => {
   req.io = io;
   next();
 });
 
+// ====== DEBUG LOG FOR YOUR LOGIN ISSUE ======
+app.use((req, res, next) => {
+  if (req.path.includes('/login')) {
+    console.log("---- LOGIN REQUEST BODY ----");
+    console.log(req.body);
+  }
+  next();
+});
+
+// ====== ROUTES ======
+app.use('/api/auth', require('./routes/authRoutes'));
+app.use('/api/transactions', require('./routes/transactionRoutes'));
+app.use('/api/mpesa', require('./routes/mpesa'));
+
+// ====== START SERVER ======
 const PORT = process.env.PORT || 5000;
 
 server.listen(PORT, () => {
