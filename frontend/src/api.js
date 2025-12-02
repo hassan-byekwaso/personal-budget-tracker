@@ -1,4 +1,4 @@
-// src/api.js
+// frontend/src/api.js
 // Centralized axios instance with baseURL to backend
 import axios from 'axios';
 

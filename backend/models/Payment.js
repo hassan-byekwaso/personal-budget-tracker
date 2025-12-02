@@ -7,7 +7,9 @@ const paymentSchema = new mongoose.Schema({
   amount: { type: Number },
   checkoutRequestID: { type: String, index: true },
   merchantRequestID: { type: String },
+  mpesaReceipt: { type: String },
   status: { type: String, enum: ['pending','success','failed'], default: 'pending' },
+  resultCode: { type: String },
 }, { timestamps: true });
 
 module.exports = mongoose.model('Payment', paymentSchema);
