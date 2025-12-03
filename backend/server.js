@@ -39,6 +39,10 @@ app.use((req, res, next) => {
 });
 
 // ====== ROUTES ======
+app.get('/', (req, res) => {
+  res.send('Backend is running. Use /api/* routes.');
+});
+
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/transactions', require('./routes/transactionRoutes'));
 app.use('/api/mpesa', require('./routes/mpesa'));
